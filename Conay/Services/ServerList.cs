@@ -56,6 +56,12 @@ public class ServerList
         foreach (ServerInfo server in localServers)
             AddServer(server);
 
+        if (!_launcherConfig.Data.OfflineMode)
+        {
+            foreach (string source in ServerSources)
+                MergeRemoteServers(_sourceFactory.Get(source).GetCachedServerList());
+        }
+
         OrderServersByHistory();
         _localLoadedTcs.SetResult();
 
@@ -65,8 +71,14 @@ public class ServerList
                 .Select(origin => _sourceFactory.Get(origin).GetServerList())
                 .ToList();
 
-            foreach (List<ServerInfo> remoteServers in await Task.WhenAll(remoteTasks))
-                MergeRemoteServers(remoteServers);
+            List<ServerInfo>[] remoteLists = await Task.WhenAll(remoteTasks);
+
+            _localRemoteConflicts.Clear();
+            foreach (List<ServerInfo> remoteServers in remoteLists)
+                ReplaceRemoteServers(remoteServers);
+
+            OrderServersByHistory();
+            ServersChanged?.Invoke();
 
             await LoadUnlistedServers();
 
@@ -107,10 +119,21 @@ public class ServerList
     {
         Dispatcher.UIThread.Post(() =>
         {
-            MergeRemoteServers(remoteServers);
+            ReplaceRemoteServers(remoteServers);
             OrderServersByHistory();
             ServersChanged?.Invoke();
         });
+    }
+
+    private void ReplaceRemoteServers(List<ServerInfo> remoteServers)
+    {
+        if (remoteServers.Count == 0) return;
+
+        IPresetService? provider = remoteServers[0].Provider;
+        _servers.RemoveAll(x => x.Provider == provider && !x.Unlisted);
+        RebuildIndex();
+
+        MergeRemoteServers(remoteServers);
     }
 
     private void MergeRemoteServers(List<ServerInfo> remoteServers)

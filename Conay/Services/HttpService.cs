@@ -1,5 +1,6 @@
-﻿using System;
+using System;
 using System.IO;
+using System.Net;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -14,7 +15,8 @@ public class HttpService(ILogger<HttpService> logger)
 
     private static HttpClient CreateClient()
     {
-        HttpClient client = new() { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
+        HttpClientHandler handler = new() { AutomaticDecompression = DecompressionMethods.All };
+        HttpClient client = new(handler) { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
         client.DefaultRequestHeaders.Add("User-Agent", Meta.GetUserAgent());
         return client;
     }
@@ -64,8 +66,10 @@ public class HttpService(ILogger<HttpService> logger)
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
-            await using FileStream file = new(filePath, FileMode.Create, FileAccess.Write, FileShare.None);
-            await Client.DownloadAsync(url, file, progress, cts.Token);
+            string tempPath = filePath + ".tmp";
+            await using (FileStream file = new(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                await Client.DownloadAsync(url, file, progress, cts.Token);
+            File.Move(tempPath, filePath, overwrite: true);
         }
         catch (Exception ex)
         {

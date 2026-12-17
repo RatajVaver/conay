@@ -43,7 +43,7 @@ public class RemotePresets(
 
         logger.LogWarning("Falling back to cached server list for: {URL}", indexUrl);
         _ = RetryServerListInBackground();
-        return LoadFromCache();
+        return GetCachedServerList();
     }
 
     public async Task<List<ServerInfo>> GetUnlistedServers(List<string> names)
@@ -168,13 +168,21 @@ public class RemotePresets(
         modList.SaveModList(data.Mods.ToArray(), data.GameVersion);
     }
 
-    private List<ServerInfo> LoadFromCache()
+    public List<ServerInfo> GetCachedServerList()
     {
-        if (!config.Data.UseCache ||
-            !File.Exists(Path.Combine(AppContext.BaseDirectory, "cache", $"{name}.json"))) return [];
+        string cachePath = Path.Combine(AppContext.BaseDirectory, "cache", $"{name}.json");
+        if (!config.Data.UseCache || !File.Exists(cachePath)) return [];
 
-        string json = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "cache", $"{name}.json"));
-        List<ServerInfo> servers = JsonSerializer.Deserialize<List<ServerInfo>>(json) ?? [];
+        List<ServerInfo> servers;
+        try
+        {
+            servers = JsonSerializer.Deserialize<List<ServerInfo>>(File.ReadAllText(cachePath)) ?? [];
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Failed to load '{Name}' server list from cache!", name);
+            return [];
+        }
 
         foreach (ServerInfo server in servers)
         {

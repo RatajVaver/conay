@@ -31,10 +31,12 @@ public class Steam : IModSource, IDisposable
     private bool _isInitialized;
     private bool _isLoggedIn;
     private bool _isConanInstalled;
+    private string? _lastInitError;
     private string _steamAccountName = string.Empty;
 
     private readonly List<Item> _updateQueue = [];
     private bool _updating;
+    public List<string> FailedUpdates { get; } = [];
     private static readonly SemaphoreSlim Semaphore = new(6, 6);
 
     private readonly DispatcherTimer _syncTimer;
@@ -131,6 +133,7 @@ public class Steam : IModSource, IDisposable
 
             LoadBaseData();
 
+            _lastInitError = null;
             _logger.LogDebug("Steam OK: {AccountName}", _steamAccountName);
             _logger.LogDebug("Conan Installed: {IsInstalled}", _isConanInstalled);
 
@@ -138,7 +141,12 @@ public class Steam : IModSource, IDisposable
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to initialize Steam!");
+            if (ex.Message != _lastInitError)
+            {
+                _lastInitError = ex.Message;
+                _logger.LogError(ex, "Failed to initialize Steam!");
+            }
+
             _isInitialized = false;
             _isLoggedIn = false;
         }
@@ -199,7 +207,9 @@ public class Steam : IModSource, IDisposable
             await UpdateMods();
         }
 
-        _notifyService.UpdateStatus(this, "Subscribed mods are up to date!");
+        _notifyService.UpdateStatus(this, FailedUpdates.Count > 0
+            ? $"Failed to update: {string.Join(", ", FailedUpdates)}"
+            : "Subscribed mods are up to date!");
     }
 
     private async Task<List<ulong>?> GetModsInNeedOfUpdate(ulong[] modIds)
@@ -261,6 +271,9 @@ public class Steam : IModSource, IDisposable
     {
         _notifyService.UpdateStatus(this, "Checking mod updates..");
         await WaitForSteam();
+
+        if (!_updating)
+            FailedUpdates.Clear();
 
         string incompatibleTag = version == GameVersion.Enhanced ? "legacy" : "enhanced";
         List<string> incompatible = [];
@@ -336,6 +349,7 @@ public class Steam : IModSource, IDisposable
     private async Task UpdateMods()
     {
         _notifyService.UpdateProgress(this, 0);
+        FailedUpdates.Clear();
         _updating = true;
 
         while (_updateQueue.Count > 0)
@@ -362,6 +376,12 @@ public class Steam : IModSource, IDisposable
             }
 
             await MonitorDownloadProgress(mod);
+
+            if (!started || !mod.IsInstalled || mod.NeedsUpdate)
+            {
+                _logger.LogWarning("Failed to update mod #{Id} ({Mod})!", mod.Id, mod.Title);
+                FailedUpdates.Add(mod.Title ?? mod.Id.ToString());
+            }
 
             if (_updateQueue.Count > 0)
             {

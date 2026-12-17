@@ -127,6 +127,7 @@ public partial class ServerPresetViewModel : ViewModelBase, ILazyLoad
     private Action<ServerPresetViewModel>? _onDelete;
     private int? _queryPort;
     private int _failedQueries;
+    private bool _hasLiveStatus;
 
     [ObservableProperty] private int _mods;
 
@@ -150,6 +151,9 @@ public partial class ServerPresetViewModel : ViewModelBase, ILazyLoad
     {
         _serverInfo = serverInfo;
 
+        if (IpAddress != serverInfo.Ip || _queryPort != serverInfo.QueryPort)
+            _hasLiveStatus = false;
+
         Name = serverInfo.Name;
         Icon = serverInfo.Icon;
         IpAddress = serverInfo.Ip;
@@ -162,7 +166,8 @@ public partial class ServerPresetViewModel : ViewModelBase, ILazyLoad
         IsUnlisted = serverInfo.Unlisted;
         _queryPort = serverInfo.QueryPort;
 
-        LoadMapAndPlayersFromServerInfo();
+        if (!_hasLiveStatus)
+            LoadMapAndPlayersFromServerInfo();
     }
 
     private void LoadMapAndPlayersFromServerInfo()
@@ -242,6 +247,7 @@ public partial class ServerPresetViewModel : ViewModelBase, ILazyLoad
             return;
         }
 
+        _hasLiveStatus = true;
         PlayerCount = result.Players;
         Players = $"{result.Players} / {result.MaxPlayers}";
         Map = result.Map;

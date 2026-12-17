@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
@@ -238,14 +239,25 @@ public partial class MainViewModel : ViewModelBase
 
     private async Task CheckConanRunning()
     {
-        List<Process> processes = Steam.GetGameProcesses();
+        List<Process> processes = await Task.Run(Steam.GetGameProcesses);
         if (processes.Count == 0) return;
 
         ShowConanRunningWarning = true;
         await Task.WhenAll(processes.Select(async p =>
         {
-            await p.WaitForExitAsync();
-            p.Dispose();
+            try
+            {
+                await p.WaitForExitAsync();
+            }
+            catch (Win32Exception)
+            {
+                while (await Task.Run(() => _steam?.IsGameRunning ?? false))
+                    await Task.Delay(TimeSpan.FromSeconds(2));
+            }
+            finally
+            {
+                p.Dispose();
+            }
         }));
         ShowConanRunningWarning = false;
     }

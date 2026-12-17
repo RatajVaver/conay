@@ -26,7 +26,7 @@ public class LaunchWorker(
     private bool _launching;
     private bool _launchedViaProton;
 
-    public void Launch()
+    public async Task Launch()
     {
         if (_launching) return;
         _launching = true;
@@ -36,7 +36,7 @@ public class LaunchWorker(
         logger.LogDebug("Launching '{Preset}'..", presetName);
         notifyService.UpdateStatus(this, $"Launching {presetName}..");
 
-        _ = LaunchSequence();
+        await LaunchSequence();
     }
 
     private async Task LaunchSequence()
@@ -78,6 +78,14 @@ public class LaunchWorker(
                 }
 
                 incompatibleMods = await steam.CheckModUpdates(steamMods.ToArray(), state.Version);
+
+                if (steam.FailedUpdates.Count > 0)
+                {
+                    string failedList = string.Join("\n", steam.FailedUpdates.ConvertAll(m => $"- {m}"));
+                    notifyService.UpdateStatus(this, "Some mods failed to update!");
+                    if (!await MessageBox.Confirm($"These mods failed to update:\n{failedList}\n\nLaunch anyway?"))
+                        return;
+                }
             }
 
             if (externalMods.Count > 0)
@@ -90,7 +98,7 @@ public class LaunchWorker(
             {
                 string versionName = GameVersionHelper.ToDisplayName(state.Version);
                 string otherVersion = state.Version == GameVersion.Enhanced ? "Legacy" : "Enhanced";
-                string list = string.Join("\n", incompatibleMods.ConvertAll(m => $"• {m}"));
+                string list = string.Join("\n", incompatibleMods.ConvertAll(m => $"- {m}"));
                 bool proceed = await MessageBox.Confirm(
                     $"You are trying to launch the game with mods tagged for the {otherVersion} version of the game." +
                     $"These mods will not work correctly with {versionName}:\n{list}\n\nLaunch anyway?");
@@ -186,7 +194,7 @@ public class LaunchWorker(
         if (launcherConfig.Data.UseRico && Rico.IsInstalled)
         {
             exePath = Rico.ExePath;
-            exeArgs = state.Version == GameVersion.Enhanced ? "--launch --enhanced" : "--launch";
+            exeArgs = state.Version == GameVersion.Enhanced ? "--launch --enhanced" : "--launch --legacy";
             if (launcherConfig.Data.DirectConnect && !string.IsNullOrEmpty(state.Ip))
             {
                 exeArgs += $" --connect {state.Ip}";
